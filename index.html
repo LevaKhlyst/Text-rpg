@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no,orientation=landscape">
+    <title>ASCII RPG</title>
+    <style>
+        body{background:#111;color:#0f0;font-family:'Courier New',Courier,monospace;font-size:11px;line-height:1.1;margin:0;padding:10px;user-select:none;display:flex;flex-direction:column;align-items:center;justify-content:center;height:95vh;}
+        #game-container{background:#000;border:2px solid #333;padding:5px;white-space:pre;}
+        .buttons-panel{margin-top:10px;display:grid;grid-template-columns:repeat(4,1fr);gap:5px;width:100%;max-width:800px;}
+        button{background:#222;color:#0f0;border:1px solid #0f0;padding:10px 5px;font-family:inherit;font-size:14px;cursor:pointer;}
+        button:active{background:#040;}button:disabled{color:#444;border-color:#444;}
+    </style>
+</head>
+<body>
+<div id="game-container"></div><div class="buttons-panel" id="controls"></div>
+<script>
+const WIDTH=130,HEIGHT=25;
+const BASE_WEAPONS={
+    1:{id:1,name:"Меч",icon:"|==>",dmg:12},2:{id:2,name:"Лук",icon:"-(->",dmg:9},
+    3:{id:3,name:"Посох",icon:"*---",dmg:14},4:{id:4,name:"Щит",icon:"[||]",dmg:6},
+    5:{id:5,name:"Копьё",icon:"----+",dmg:15},6:{id:6,name:"Топор",icon:"-==P",dmg:18},
+    7:{id:7,name:"Кинжал",icon:"->",dmg:8},8:{id:8,name:"Плётка",icon:"~~~~",dmg:10},
+    9:{id:9,name:"Молот",icon:"=###",dmg:20},10:{id:10,name:"Коса",icon:"-==r",dmg:16}
+};
+let state={
+    player:{hp:100,maxHp:100,level:1,gold:0,x:15,y:11,sprite:"O\n|-|\n/ \\",inventory:[1,2,3],equipped:{id:1,name:"Меч",icon:"|==>",dmg:12}},
+    enemy:null,currentLocation:0,difficulty:1,stage:1,logs:["Добро пожаловать в ASCII RPG!"],screen:"MENU",craftSelection:[]
+};
+const LOCATIONS=[{name:"Тёмный Лес",bg:" . , ^ "},{name:"Забытые Пещеры",bg:" . o . O "},{name:"Проклятый Замок",bg:" █ ░ █ "}];
+const DIFFICULTIES={1:{name:"Легко",mult:1.0},2:{name:"Нормально",mult:1.5},3:{name:"Хардкор",mult:2.5}};
+const ENEMY_NAMES=["Слизень","Гоблин","Скелет","Орк","Призрак"],BOSS_NAMES=["Дракон","Повелитель Тьмы","Архимаг"];
+function mixWeapons(w1,w2){
+    if(w1.id===w2.id)return{...w1};
+    const minId=Math.min(w1.id,w2.id),maxId=Math.max(w1.id,w2.id);
+    const hIcon=w1.icon.substring(0,Math.ceil(w1.icon.length/2))+w2.icon.substring(Math.floor(w2.icon.length/2));
+    return{id:`H_${minId}_${maxId}`,name:w1.name.substring(0,3)+"+"+w2.name.substring(0,3),icon:hIcon,dmg:Math.round((w1.dmg+w2.dmg)*0.9)};
+}
+function addLog(t){state.logs.push(t);if(state.logs.length>5)state.logs.shift();}
+function spawnEnemy(){
+    const isBoss=state.stage===5,diff=DIFFICULTIES[state.difficulty].mult,loc=1+(state.currentLocation*0.4);
+    let hp=isBoss?140:35,dmg=isBoss?14:5,name=isBoss?BOSS_NAMES[state.currentLocation%BOSS_NAMES.length]:ENEMY_NAMES[Math.floor(Math.random()*ENEMY_NAMES.length)];
+    if(isBoss)name="👑 "+name;
+    state.enemy={name:name,hp:Math.round(hp*diff*loc),maxHp:Math.round(hp*diff*loc),dmg:Math.round(dmg*diff*loc),x:100,y:11,isBoss:isBoss,sprite:isBoss?" /\\_/\\\n( o.o )\n > ^ <":"  o  \n /|\\\n / \\"};
+}
+function render(){
+    let v=[];for(let y=0;y<HEIGHT;y++)v[y]=new Array(WIDTH).fill(" ");
+    for(let x=0;x<WIDTH;x++){v[0][x]="═";v[HEIGHT-1][x]="═";}
+    for(let y=0;y<HEIGHT;y++){v[y][0]="║";v[y][WIDTH-1]="║";}
+    if(state.screen==="MENU"){
+        drawText(v,"=== ASCII MOBILE RPG ===",53,4);drawText(v,"Выберите настройки и нажмите 'ИГРАТЬ'",45,8);
+        drawText(v,`Локация: ${LOCATIONS[state.currentLocation].name}`,48,11);drawText(v,`Сложность: ${DIFFICULTIES[state.difficulty].name}`,48,13);
+        drawText(v,`Оружие: ${state.player.equipped.name} [${state.player.equipped.icon}] (Урон: ${state.player.equipped.dmg})`,38,16);
+    }else if(state.screen==="BATTLE"||state.screen==="CRAFT"){
+        let bg=LOCATIONS[state.currentLocation].bg;
+        for(let y=1;y<16;y++)for(let x=1;x<WIDTH-1;x++)v[y][x]=bg[(x+y)%bg.length];
+        drawText(v,` Игрок HP: ${state.player.hp}/${state.player.maxHp} | Оружие: ${state.player.equipped.name} [${state.player.equipped.icon}]`,2,2);
+        if(state.enemy)drawText(v,`${state.enemy.name} HP: ${state.enemy.hp}/${state.enemy.maxHp} `,WIDTH-25,2);
+        drawText(v,` Этап: ${state.stage===5?"БОСС":state.stage+"/4"} `,60,1);
+        drawSprite(v,state.player.sprite,state.player.x,state.player.y);drawText(v,state.player.equipped.icon,state.player.x+4,state.player.y+1);
+        if(state.enemy)drawSprite(v,state.enemy.sprite,state.enemy.x,state.enemy.y);
+        for(let x=1;x<WIDTH-1;x++)v[16][x]="─";drawText(v,"--- ЖУРНАЛ БОЯ ---",5,17);
+        for(let i=0;i<state.logs.length;i++)drawText(v,"> "+state.logs[i],4,19+i);
+    }else if(state.screen==="GAME_OVER"){drawText(v,"☠ ИГРА ОКОНЧЕНА ☠",55,10);}
+    document.getElementById("game-container").innerHTML=v.map(r=>r.join("")).join("\n");updateControls();
+}
+function drawText(v,t,x,y){for(let i=0;i<t.length;i++)if(x+i<WIDTH-1)v[y][x+i]=t[i];}
+function drawSprite(v,s,x,y){let l=s.split("\n");for(let r=0;r<l.length;r++)for(let c=0;c<l[r].length;c++)if(y+r<HEIGHT&&x+c<WIDTH)v[y+r][x+c]=l[r][c];}
+function updateControls(){
+    let c=document.getElementById("controls");c.innerHTML="";
+    if(state.screen==="MENU"){
+        c.innerHTML+=`<button onclick="state.currentLocation=(state.currentLocation+1)%LOCATIONS.length;render()">Локация</button>`;
+        c.innerHTML+=`<button onclick="state.difficulty=state.difficulty===3?1:state.difficulty+1;render()">Сложность</button>`;
+        c.innerHTML+=`<button onclick="state.screen='CRAFT';state.craftSelection=[];render()">Кузня</button>`;
+        c.innerHTML+=`<button style="background:#040;" onclick="state.screen='BATTLE';state.stage=1;state.player.hp=state.player.maxHp;spawnEnemy();render()">ИГРАТЬ</button>`;
+    }else if(state.screen==="BATTLE"){
+        c.innerHTML+=`<button onclick="playerAttack()">⚔ Атака</button><button onclick="playerHeal()">❤️ Лечение</button><button disabled>Инвентарь</button><button style="background:#400;" onclick="state.screen='MENU';render()">В меню</button>`;
+    }else if(state.screen==="CRAFT"){
+        c.innerHTML+=`<div style="grid-column:span 4;color:#fff;text-align:center;">Выберите 2 оружия:</div>`;
+        state.player.inventory.forEach(id=>{let w=BASE_WEAPONS[id];if(w){let s=state.craftSelection.includes(id)?"background:#044;":"";c.innerHTML+=`<button style="${s}" onclick="selectCraft(${id})">${w.name}</button>`;}});
+        c.innerHTML+=`<button style="grid-column:span 4;background:#444;" onclick="state.screen='MENU';render()">Назад</button>`;
+    }else if(state.screen==="GAME_OVER"){c.innerHTML+=`<button style="grid-column:span 4;" onclick="state.screen='MENU';render()">В Меню</button>`;}
+}
+function selectCraft(id){
+    if(state.craftSelection.includes(id))return;state.craftSelection.push(id);render();
+    if(state.craftSelection.length===2){
+        let w1=BASE_WEAPONS[state.craftSelection[0]],w2=BASE_WEAPONS[state.craftSelection[1]],h=mixWeapons(w1,w2);
+        state.player.equipped=h;addLog(`Сплав: ${h.name} [${h.icon}]`);state.screen="MENU";setTimeout(render,400);
+    }
+}
+function playerAttack(){
+    if(!state.enemy)return;let pDmg=Math.round(state.player.equipped.dmg*(1+Math.random()*0.2));state.enemy.hp-=pDmg;addLog(`Вы нанесли ${pDmg} урона!`);
+    if(state.enemy.hp<=0){enemyKilled();return;}enemyAttack();
+}
+function playerHeal(){state.player.hp=Math.min(state.player.maxHp,state.player.hp+25);addLog("Вы восстановили 25 HP.");enemyAttack();}
+function enemyAttack(){
+    let eDmg=Math.round(state.enemy.dmg*(1+Math.random()*0.1));state.player.hp-=eDmg;addLog(`${state.enemy.name} наносит ${eDmg} урона!`);
+    if(state.player.hp<=0)state.screen="GAME_OVER";render();
+}
+function enemyKilled(){
+    addLog(`Победа над ${state.enemy.name}!`);
+    if(Math.random()>0.4&&state.player.inventory.length<10){
+        let unowned=Object.keys(BASE_WEAPONS).map(Number).filter(id=>!state.player.inventory.includes(id));
+        if(unowned.length>0){let nId=unowned[0];state.player.inventory.push(nId);addLog(`Найдено: ${BASE_WEAPONS[nId].name}`);}
+    }
+    if(state.stage===5){addLog("Локация пройдена!");state.screen="MENU";}else{state.stage++;spawnEnemy();}render();
+}
+render();
+</script>
+</body>
+</html>
+
